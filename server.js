@@ -5,7 +5,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
-import { CFG, WEAPONS, WEAPON_POOL, MAPS, MAP_IDS, stepPlayer, aimDir, rayWorld, rayBox, hitboxes, inBox, limitPush, clamp, NADES, NADE_TYPES, NADE_MAX, nadeLaunch, stepNade } from './public/shared.js';
+import { CFG, WEAPONS, WEAPON_POOL, MAPS, MAP_IDS, stepPlayer, aimDir, rayWorld, rayBox, hitboxes, inBox, sphereBox, limitPush, clamp, NADES, NADE_TYPES, NADE_MAX, nadeLaunch, stepNade } from './public/shared.js';
 import { DIFFS, BOT_NAMES, newBotState, botThink } from './bots.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,7 +72,7 @@ let nextId = 1;
 
 class Room {
   constructor(code, opts = {}) {
-    this.code = code; this.players = new Map(); this.projectiles = []; this.clouds = []; this.events = [];
+    this.code = code; this.players = new Map(); this.projectiles = []; this.flames = []; this.clouds = []; this.events = [];
     this.nextProj = 1; this.nextPick = 1000; this.solo = !!opts.solo;
     this.mapId = MAPS[opts.map] ? opts.map : 'outpost'; this.map = MAPS[this.mapId];
     this.resetPickups();
@@ -92,6 +92,7 @@ class Room {
       hoverArmed: false, pj: false, air: 0, thrusting: false,
       yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0, jet: false,
       hp: 100, armor: 0, alive: false, respawnAt: 0, protectUntil: 0,
+      burnUntil: 0, burnNext: 0, burnAtt: null, burnInfo: null,
       weapons: [null, null], slot: 0, nextFire: 0, reloadUntil: 0, nades: { frag: 3, gas: 0, prox: 0 }, nadeSel: 'frag', nextNade: 0, nextMelee: 0,
       kills: 0, deaths: 0, suicides: 0, lastDamage: 0, lastSeq: 0, budget: 0.1, lastInputAt: now(), history: [], priv: [],
       ai: bot ? newBotState(diff) : null,
@@ -140,8 +141,8 @@ class Room {
     this.sendLobby(false);
   }
   backToLobby() {
-    this.state = 'lobby'; this.projectiles = []; this.clouds = []; this.resetPickups();
-    for (const p of this.players.values()) { p.ready = false; p.alive = false; p.respawnAt = Infinity; p.kills = 0; p.deaths = 0; p.suicides = 0; p.streak = 0; }
+    this.state = 'lobby'; this.projectiles = []; this.flames = []; this.clouds = []; this.resetPickups();
+    for (const p of this.players.values()) { p.ready = false; p.alive = false; p.burnUntil = 0; p.respawnAt = Infinity; p.kills = 0; p.deaths = 0; p.suicides = 0; p.streak = 0; }
     this.roster();
     this.sendLobby(true);
   }
@@ -161,6 +162,7 @@ class Room {
     Object.assign(p, {
       pos: [...best], vel: [0, 0, 0], onGround: false, hp: 100, armor: 0, alive: true, fuel: 1, groundTime: 0,
       hoverArmed: false, pj: false, air: 0, thrusting: false, jet: false,
+      burnUntil: 0, burnNext: 0, burnAtt: null, burnInfo: null,
       weapons: [mkW('pistol'), null], slot: 0, nades: { frag: 3, gas: 0, prox: 0 }, nadeSel: 'frag', reloadUntil: 0, nextFire: 0,
       protectUntil: now() + CFG.PROTECT_MS, history: [],
     });
@@ -251,7 +253,11 @@ class Room {
     const o = [p.pos[0], p.pos[1] + CFG.EYE, p.pos[2]];
     const base = aimDir(p.aimYaw, p.aimPitch);
     if (W.projectile) this.spawnProj(p, 'rocket', o, base, W.speed);
-    else {
+    else if (W.flame) {
+      const sp = W.spread * (zoom ? 0.65 : 1);
+      const d = norm([base[0] + (Math.random() - 0.5) * 2 * sp, base[1] + (Math.random() - 0.5) * 2 * sp, base[2] + (Math.random() - 0.5) * 2 * sp]);
+      this.spawnFlame(p, o, d, W);
+    } else {
       const sp = W.spread * (zoom ? (W.scope ? 0 : 0.4) : 1);
       for (let i = 0; i < (W.pellets || 1); i++) {
         const d = norm([base[0] + (Math.random() - 0.5) * 2 * sp, base[1] + (Math.random() - 0.5) * 2 * sp, base[2] + (Math.random() - 0.5) * 2 * sp]);
@@ -332,7 +338,7 @@ class Room {
     if (q.hp <= 0) this.kill(q, att, wid, head, attInfo);
   }
   kill(q, att, wid, head, attInfo = null) {
-    q.alive = false; q.hp = 0; q.deaths++; q.respawnAt = now() + CFG.RESPAWN_MS; q.jet = false; q.thrusting = false;
+    q.alive = false; q.hp = 0; q.burnUntil = 0; q.deaths++; q.respawnAt = now() + CFG.RESPAWN_MS; q.jet = false; q.thrusting = false;
     const cw = q.weapons[q.slot];
     if (cw && cw.id !== 'pistol') this.drop(q.pos, cw);
     const killerId = att?.id ?? attInfo?.id ?? null;
@@ -377,12 +383,13 @@ class Room {
     p.priv.push({ e: 'pick', type: 'weapon', w: best.w });
   }
   pickupCheck(p) {
+    const t = now();
     for (const k of this.pickups) {
       if (!k.active) continue;
       const dy = k.pos[1] - p.pos[1];
       if (Math.abs(k.pos[0] - p.pos[0]) > 1.2 || Math.abs(k.pos[2] - p.pos[2]) > 1.2 || dy < -0.6 || dy > 1.8) continue;
       let took = false;
-      if (k.type === 'health' && p.hp < 100) { p.hp = Math.min(100, p.hp + 50); took = true; }
+      if (k.type === 'health' && (p.hp < 100 || t < p.burnUntil)) { p.hp = Math.min(100, p.hp + 50); p.burnUntil = 0; took = true; }
       else if (k.type === 'shield' && p.armor < 100) { p.armor = Math.min(100, p.armor + 50); took = true; }
       else if (k.type === 'grenade' && p.nades[k.w] < NADE_MAX) { p.nades[k.w] = Math.min(NADE_MAX, p.nades[k.w] + 2); if (p.nades[p.nadeSel] === 0) p.nadeSel = k.w; took = true; }
       else if (k.type === 'weapon') {
@@ -404,6 +411,35 @@ class Room {
     const v = [d[0] * speed, d[1] * speed, d[2] * speed];
     const reach = Math.max(0, Math.min(0.6, rayWorld(o, d, 0.75, this.map) - 0.12));
     this.projectiles.push({ id: this.nextProj++, type, owner: p.id, ownerName: p.name, ownerColor: p.color, pos: [o[0] + d[0] * reach, o[1] + d[1] * reach, o[2] + d[2] * reach], vel: v, born: now() });
+  }
+  spawnFlame(p, o, d, W) {
+    const t = now();
+    const reach = Math.max(0, Math.min(0.55, rayWorld(o, d, 0.7, this.map) - 0.12));
+    const pos = [o[0] + d[0] * reach, o[1] + d[1] * reach, o[2] + d[2] * reach];
+    const iv = [p.vel[0] * 0.35, p.vel[1] * 0.25, p.vel[2] * 0.35];
+    const f = { owner: p.id, ownerName: p.name, ownerColor: p.color, pos, vel: [d[0] * W.speed + iv[0], d[1] * W.speed + iv[1], d[2] * W.speed + iv[2]], born: t, hit: new Set() };
+    this.flames.push(f);
+    this.hitFlame(f, 0.3, 0, t);
+    this.events.push({ e: 'flame', id: p.id, o: pos.map(r2), d: d.map(r2), v: iv.map(r2) });
+  }
+  hitFlame(f, rad, k, t) {
+    const W = WEAPONS.flamer;
+    for (const q of this.players.values()) {
+      if (!q.alive || q.id === f.owner || f.hit.has(q.id)) continue;
+      if (!hitboxes(q.pos).some((b) => sphereBox(f.pos, rad, b))) continue;
+      const qc = [q.pos[0], q.pos[1] + 0.95, q.pos[2]];
+      const dv = [qc[0] - f.pos[0], qc[1] - f.pos[1], qc[2] - f.pos[2]], dd = Math.hypot(...dv);
+      if (dd > 0.05 && rayWorld(f.pos, [dv[0] / dd, dv[1] / dd, dv[2] / dd], dd, this.map) < dd - 0.15) continue;
+      f.hit.add(q.id);
+      const att = this.players.get(f.owner) || null;
+      const attInfo = { id: f.owner, name: f.ownerName, color: f.ownerColor };
+      this.damage(q, W.dmg * (1 - k * 0.35), att, 'flamer', false, f.pos, attInfo);
+      if (q.alive && t >= q.protectUntil) {
+        q.burnUntil = t + W.burnMs;
+        if (!q.burnNext || t >= q.burnNext) q.burnNext = t + 500;
+        q.burnAtt = f.owner; q.burnInfo = attInfo;
+      }
+    }
   }
   updateProjectiles(dt) {
     const t = now();
@@ -448,6 +484,27 @@ class Room {
       }
     }
     this.projectiles = this.projectiles.filter((p) => !p.dead);
+    // flamethrower stream puffs: decelerate, rise slightly, expand and ignite enemies
+    const FW = WEAPONS.flamer, fDrag = Math.exp(-1.4 * dt);
+    for (const f of this.flames) {
+      const age = (t - f.born) / 1000;
+      if (age > FW.life) { f.dead = true; continue; }
+      f.vel[0] *= fDrag; f.vel[1] = f.vel[1] * fDrag + 2.4 * dt; f.vel[2] *= fDrag;
+      const k = Math.min(1, age / FW.life), rad = 0.25 + k * 0.75;
+      const n = Math.max(1, Math.ceil((Math.hypot(...f.vel) * dt) / 0.35)), h = dt / n;
+      for (let i = 0; i < n; i++) {
+        const prev = [...f.pos];
+        for (let a = 0; a < 3; a++) f.pos[a] += f.vel[a] * h;
+        if (this.map.boxes.some((b) => inBox(f.pos, b)) || limitPush(f.pos, 0.08, this.map.limit)) {
+          f.pos = prev;
+          this.hitFlame(f, rad, k, t);
+          f.dead = true;
+          break;
+        }
+        this.hitFlame(f, rad, k, t);
+      }
+    }
+    this.flames = this.flames.filter((f) => !f.dead);
     // gas clouds: damage everyone inside twice a second
     for (const c of this.clouds) {
       if (t < c.next) continue;
@@ -485,13 +542,13 @@ class Room {
   }
 
   endMatch(winner) {
-    this.state = 'ended'; this.endAt = now() + CFG.END_MS; this.projectiles = []; this.clouds = [];
+    this.state = 'ended'; this.endAt = now() + CFG.END_MS; this.projectiles = []; this.flames = []; this.clouds = [];
     const standings = [...this.players.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
       .map((p) => ({ name: p.name, color: p.color, kills: p.kills, deaths: p.deaths, suicides: p.suicides || 0 }));
     this.events.push({ e: 'end', winner: winner?.name || null, standings });
   }
   resetMatch() {
-    this.state = 'playing'; this.matchEnd = now() + CFG.MATCH_MS; this.resetPickups();
+    this.state = 'playing'; this.matchEnd = now() + CFG.MATCH_MS; this.flames = []; this.resetPickups();
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.suicides = 0; p.streak = 0; this.spawn(p); }
     this.events.push({ e: 'start' });
     this.roster();
@@ -517,6 +574,11 @@ class Room {
       }
       this.finishReload(p, t);
       if (p.bot) { botThink(this, p, dt, t); if (!p.alive) continue; }
+      if (p.burnUntil && t < p.burnUntil && t >= p.burnNext) {
+        p.burnNext = t + 500;
+        this.damage(p, WEAPONS.flamer.burnDmg, this.players.get(p.burnAtt) || null, 'flamer', false, null, p.burnInfo);
+        if (!p.alive) continue;
+      }
       if (t - p.lastDamage > CFG.REGEN_DELAY && p.hp < 100) p.hp = Math.min(100, p.hp + CFG.REGEN_RATE * dt);
       if (p.pos[1] < -10) { p.protectUntil = 0; this.damage(p, 999, null, 'void'); continue; }
       this.pickupCheck(p);
@@ -535,7 +597,7 @@ class Room {
     if (this.inLobby()) return;          // lobby sends its own 'lobby' messages
     const t = now();
     const ps = [...this.players.values()].map((p) => [p.id, r2(p.pos[0]), r2(p.pos[1]), r2(p.pos[2]), r2(p.aimYaw), r2(p.aimPitch),
-      p.alive ? 1 : 0, p.weapons[p.slot]?.id || '', t < p.protectUntil ? 1 : 0, Math.ceil(p.hp), p.jet && p.alive ? 1 : 0, Math.ceil(p.armor), t < p.reloadUntil ? 1 : 0]);
+      p.alive ? 1 : 0, p.weapons[p.slot]?.id || '', t < p.protectUntil ? 1 : 0, Math.ceil(p.hp), p.jet && p.alive ? 1 : 0, Math.ceil(p.armor), t < p.reloadUntil ? 1 : 0, p.alive && t < p.burnUntil ? 1 : 0]);
     const pr = this.projectiles.map((q) => [q.id, q.type, r2(q.pos[0]), r2(q.pos[1]), r2(q.pos[2]), r2(q.vel[0]), r2(q.vel[1]), r2(q.vel[2]), q.stuck ? (t - q.stuckAt > NADES.prox.arm ? 2 : 1) : 0, q.normal ?? 1]);
     const pk = this.pickups.filter((k) => k.active).map((k) => [k.id, k.type, k.w || '', r2(k.pos[0]), r2(k.pos[1]), r2(k.pos[2])]);
     const ev = this.events; this.events = [];
@@ -545,7 +607,7 @@ class Room {
         type: 's', t, ack: p.lastSeq, st: this.state, time, ps, pr, pk, ev, pv: p.priv,
         me: { k: p.kills, d: p.deaths, su: p.suicides || 0, sk: p.streak || 0, pos: p.pos, vel: p.vel, og: p.onGround, fuel: p.fuel, gt: p.groundTime, ha: p.hoverArmed, pj: p.pj, air: p.air, th: p.thrusting,
               hp: Math.ceil(p.hp), ar: p.armor, alive: p.alive, rs: Math.max(0, p.respawnAt - t), w: p.weapons, slot: p.slot,
-              rl: p.reloadUntil ? Math.max(0, p.reloadUntil - t) : 0, gn: p.nades, gs: p.nadeSel, prot: t < p.protectUntil },
+              rl: p.reloadUntil ? Math.max(0, p.reloadUntil - t) : 0, gn: p.nades, gs: p.nadeSel, prot: t < p.protectUntil, burn: p.alive && t < p.burnUntil },
       });
       p.priv = [];
     }

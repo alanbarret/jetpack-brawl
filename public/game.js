@@ -50,7 +50,7 @@ let inLobby = false, lobbyState = null, privRoom = false, lastWid = null, myDeat
 function clearMatchVisuals() {
   for (const m of pickMeshes.values()) scene.remove(m); pickMeshes.clear();
   for (const m of projMeshes.values()) scene.remove(m); projMeshes.clear();
-  for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; scene.remove(f.o); f.o.geometry.dispose(); f.o.material.dispose(); } fx.length = 0;
+  for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; scene.remove(f.o); if (!f.sharedGeo) f.o.geometry.dispose(); f.o.material.dispose(); } fx.length = 0;
   for (let i = clouds.length - 1; i >= 0; i--) { const c = clouds[i]; scene.remove(c.g); for (const m of c.g.children) m.geometry.dispose(); c.mat.dispose(); } clouds.length = 0;
   if (arcLine) arcLine.visible = false;
   if (arcRing) arcRing.visible = false;
@@ -498,15 +498,67 @@ function updateClouds(dt, tn) {
     if (c.life <= 0) { scene.remove(c.g); for (const m of c.g.children) m.geometry.dispose(); c.mat.dispose(); clouds.splice(i, 1); }
   }
 }
+let flamePuffGeo = null, emberGeo = null;
+const FC0 = new THREE.Color('#fff4b0'), FC1 = new THREE.Color('#ffaa22'), FC2 = new THREE.Color('#ff4a0c'), FC3 = new THREE.Color('#9e1906'), FC4 = new THREE.Color('#382b24');
+function flameStream(o, d, iv = [0, 0, 0]) {
+  if (!flamePuffGeo) { flamePuffGeo = new THREE.IcosahedronGeometry(1, 1); emberGeo = new THREE.SphereGeometry(0.05, 6, 5); }
+  const W = WEAPONS.flamer;
+  const mat = new THREE.MeshBasicMaterial({ color: '#fff4b0', transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false });
+  const m = new THREE.Mesh(flamePuffGeo, mat);
+  m.position.set(o[0], o[1], o[2]); m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); m.scale.setScalar(0.14);
+  scene.add(m);
+  const vel = [d[0] * W.speed + iv[0], d[1] * W.speed + iv[1], d[2] * W.speed + iv[2]];
+  fx.push({ o: m, life: W.life, max: W.life, kind: 'flame', op: 0.88, vel, s0: 0.14, s1: 0.82 + Math.random() * 0.26, spin: (Math.random() - 0.5) * 9, sharedGeo: true });
+  if (Math.random() < 0.45) {
+    const em = new THREE.Mesh(emberGeo, new THREE.MeshBasicMaterial({ color: '#ffd055', transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    em.position.set(o[0], o[1], o[2]); scene.add(em);
+    const ev = [vel[0] * (0.85 + Math.random() * 0.3) + (Math.random() - 0.5) * 3, vel[1] + 1 + Math.random() * 2.5, vel[2] * (0.85 + Math.random() * 0.3) + (Math.random() - 0.5) * 3];
+    fx.push({ o: em, life: 0.38, max: 0.38, kind: 'ember', op: 0.95, vel: ev, sharedGeo: true });
+  }
+}
+function burnPuff(pos) {
+  if (!flamePuffGeo) { flamePuffGeo = new THREE.IcosahedronGeometry(1, 1); emberGeo = new THREE.SphereGeometry(0.05, 6, 5); }
+  const mat = new THREE.MeshBasicMaterial({ color: '#ffb830', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+  const m = new THREE.Mesh(flamePuffGeo, mat);
+  m.position.set(pos[0] + (Math.random() - 0.5) * 0.46, pos[1] + 0.35 + Math.random() * 1.1, pos[2] + (Math.random() - 0.5) * 0.46);
+  m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); m.scale.setScalar(0.13);
+  scene.add(m);
+  fx.push({ o: m, life: 0.34, max: 0.34, kind: 'flame', op: 0.8, vel: [(Math.random() - 0.5) * 0.9, 2.2 + Math.random() * 1.3, (Math.random() - 0.5) * 0.9], s0: 0.13, s1: 0.28, spin: (Math.random() - 0.5) * 8, sharedGeo: true });
+}
 function updateFx(dt) {
+  const fDrag = Math.exp(-1.4 * dt);
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i]; f.life -= dt;
     const k = 1 - f.life / f.max;
-    if (f.kind === 'boom') f.o.scale.setScalar(0.5 + k * f.r);
-    else if (f.kind === 'spark') f.o.scale.setScalar(1 + k * 2);
-    else if (f.kind === 'smoke') { f.o.scale.setScalar(1 + k * 3.5); f.o.position.y += dt * 0.6; }
-    f.o.material.opacity = f.op * (1 - k);
-    if (f.life <= 0) { scene.remove(f.o); f.o.geometry.dispose(); f.o.material.dispose(); fx.splice(i, 1); }
+    if (f.kind === 'flame') {
+      f.vel[0] *= fDrag; f.vel[1] = f.vel[1] * fDrag + 2.4 * dt; f.vel[2] *= fDrag;
+      const nx = f.o.position.x + f.vel[0] * dt, ny = f.o.position.y + f.vel[1] * dt, nz = f.o.position.z + f.vel[2] * dt;
+      if (MAPC.boxes.some((b) => inBox([nx, ny, nz], b))) {
+        f.vel[0] *= 0.15; f.vel[2] *= 0.15; f.vel[1] = Math.max(1.6, f.vel[1]);
+        f.o.position.y += f.vel[1] * dt;
+      } else f.o.position.set(nx, ny, nz);
+      f.o.scale.setScalar(f.s0 + (f.s1 - f.s0) * Math.pow(Math.max(0, k), 0.72));
+      f.o.rotation.x += dt * f.spin * 0.7; f.o.rotation.z += dt * f.spin;
+      const col = f.o.material.color;
+      if (k < 0.2) col.copy(FC0).lerp(FC1, k / 0.2);
+      else if (k < 0.55) col.copy(FC1).lerp(FC2, (k - 0.2) / 0.35);
+      else if (k < 0.82) col.copy(FC2).lerp(FC3, (k - 0.55) / 0.27);
+      else {
+        if (f.o.material.blending !== THREE.NormalBlending) { f.o.material.blending = THREE.NormalBlending; f.o.material.needsUpdate = true; }
+        col.copy(FC3).lerp(FC4, Math.min(1, (k - 0.82) / 0.18));
+      }
+      f.o.material.opacity = f.op * (k < 0.1 ? k / 0.1 : Math.pow(Math.max(0, 1 - k), 0.85));
+    } else if (f.kind === 'ember') {
+      f.vel[0] *= fDrag; f.vel[1] = f.vel[1] * fDrag + 1.8 * dt; f.vel[2] *= fDrag;
+      f.o.position.x += f.vel[0] * dt; f.o.position.y += f.vel[1] * dt; f.o.position.z += f.vel[2] * dt;
+      f.o.material.opacity = f.op * (1 - k);
+    } else {
+      if (f.kind === 'boom') f.o.scale.setScalar(0.5 + k * f.r);
+      else if (f.kind === 'spark') f.o.scale.setScalar(1 + k * 2);
+      else if (f.kind === 'smoke') { f.o.scale.setScalar(1 + k * 3.5); f.o.position.y += dt * 0.6; }
+      f.o.material.opacity = f.op * (1 - k);
+    }
+    if (f.life <= 0) { scene.remove(f.o); if (!f.sharedGeo) f.o.geometry.dispose(); f.o.material.dispose(); fx.splice(i, 1); }
   }
 }
 
@@ -530,6 +582,10 @@ function sfx(kind, vol = 1) {
   switch (kind) {
     case 'shot': env(0.25, 0.12); noise(0.12, 'bandpass', 1800); break;
     case 'heavy': env(0.4, 0.3); noise(0.3, 'lowpass', 900); break;
+    case 'flame':
+      g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.19 * vol, t + 0.018); g.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+      noise(0.17, 'lowpass', 720 + Math.random() * 140); noise(0.14, 'bandpass', 1350 + Math.random() * 250);
+      break;
     case 'boom': env(0.8, 0.9); noise(0.9, 'lowpass', 400); break;
     case 'hit': env(0.2, 0.06); tone(1200, 900, 0.06, 'square'); break;
     case 'hurt': env(0.25, 0.15); tone(200, 90, 0.15, 'sawtooth'); break;
@@ -871,7 +927,7 @@ function onSnapshot(s) {
   // --- remote players (buffered for interpolation)
   const seen = new Set();
   const tnow = performance.now();
-  for (const [id, x, y, z, ay, ap, alive, wid, prot, hp, jet, ar, rl] of s.ps) {
+  for (const [id, x, y, z, ay, ap, alive, wid, prot, hp, jet, ar, rl, burn] of s.ps) {
     seen.add(id);
     if (id === myId) continue;
     const r = remotes.get(id) || makeRemote(id);
@@ -879,7 +935,7 @@ function onSnapshot(s) {
     if (!alive && r.alive) r.deathT = tnow;                       // play the fall-over animation
     if (alive && r.alive && hp < r.hp) hitFlinch(r.mesh);
     if (rl && !r.rl) r.rlStart = tnow;
-    Object.assign(r, { alive: !!alive, wid, prot: !!prot, hp, ar: ar || 0, jet: !!jet, rl: !!rl });
+    Object.assign(r, { alive: !!alive, wid, prot: !!prot, hp, ar: ar || 0, jet: !!jet, rl: !!rl, burn: !!burn });
     r.buf.push({ t: s.t, pos: [x, y, z], yaw: ay, pitch: ap });
     if (r.buf.length > 30) r.buf.shift();
   }
@@ -919,6 +975,13 @@ function handleEvent(e) {
         tracer(o, e.h, '#ffe9a0'); sfxAt('shot', e.o);
       }
       spark(e.h, e.pl ? '#ff5a4a' : '#ffd27a');
+      break;
+    case 'flame':
+      if (e.id !== myId) {
+        const r = remotes.get(e.id); let o = e.o;
+        if (r) { kickRecoil(r.mesh, 0.28); flashMuzzle(r.mesh); if (r.mesh.visible) o = muzzleWorld(r.mesh); }
+        flameStream(o, e.d, e.v || [0, 0, 0]); sfxAt('flame', e.o);
+      }
       break;
     case 'melee': { if (e.id !== myId) { const r = remotes.get(e.id); if (r) swingMelee(r.mesh); } break; }
     case 'boom': {
@@ -1113,6 +1176,16 @@ function predictShot() {   // instant local feedback; the server decides real hi
   const W = WEAPONS[w.id], tn = performance.now();
   if (tn < localNextFire || tn < reloadEnd || w.mag <= 0) return;
   slotNextFire[me.slot] = localNextFire = tn + 1000 / W.rate; w.mag--; lastShotT = tn;
+  if (W.flame) {
+    sfx('flame');
+    if (myMesh) { kickRecoil(myMesh, 0.28); flashMuzzle(myMesh); }
+    const muzzle = myMesh ? muzzleWorld(myMesh) : [local.pos[0], local.pos[1] + CFG.EYE, local.pos[2]];
+    const raw = sub(aimTarget, muzzle), L = len(raw) || 1, sp = W.spread * (zoom ? 0.65 : 1);
+    const dir = [raw[0] / L + (Math.random() - 0.5) * 2 * sp, raw[1] / L + (Math.random() - 0.5) * 2 * sp, raw[2] / L + (Math.random() - 0.5) * 2 * sp];
+    const dl = len(dir) || 1;
+    flameStream(muzzle, [dir[0] / dl, dir[1] / dl, dir[2] / dl], [local.vel[0] * 0.35, local.vel[1] * 0.25, local.vel[2] * 0.35]);
+    return;
+  }
   sfx(W.pellets || W.scope || W.projectile ? 'heavy' : 'shot');
   if (myMesh) { kickRecoil(myMesh); flashMuzzle(myMesh); }
   if (W.projectile) return;
@@ -1326,8 +1399,8 @@ function frame() {
   }
   render(dt, acc / CFG.INPUT_DT, tn);
 }
-const SHOW_WEAPONS = ['ar', 'smg', 'shotgun', 'sniper', 'rocket', 'pistol'];
-let showIdx = 0, showNext = 0;
+const SHOW_WEAPONS = ['ar', 'smg', 'shotgun', 'flamer', 'sniper', 'rocket', 'pistol'];
+let showIdx = 0, showNext = 0, myBurnFxT = 0;
 function renderMenuScene(dt, tn) {
   updateFx(dt); updateClouds(dt, tn);
   if (inLobby) updateVoice();
@@ -1369,6 +1442,7 @@ function render(dt, alpha, tn) {
     animateSoldier(myMesh, { dt, t: tn, vx: local.vel[0], vz: local.vel[2], yaw: aimYaw, pitch: aimPitch, onGround: local.onGround, thrusting: local.thrusting && me.alive,
       reload: rlp, dead: me.alive ? -1 : (tn - myDeathT) / 1000 });
     setBlink(myMesh, me.prot, tn);
+    if (me.alive && me.burn && myMesh.visible && tn > myBurnFxT) { myBurnFxT = tn + 65; burnPuff(lp); }
   }
 
   let c = rig.cam;
@@ -1397,6 +1471,7 @@ function render(dt, alpha, tn) {
     animateSoldier(r.mesh, { dt, t: tn, vx: r.alive ? r.vx : 0, vz: r.alive ? r.vz : 0, yaw: s.yaw, pitch: s.pitch, onGround: !r.jet && Math.abs(r.vy) < 1.2, thrusting: r.jet && r.alive,
       reload: rlp, dead: r.alive ? -1 : (tn - r.deathT) / 1000 });
     setBlink(r.mesh, r.prot, tn);
+    if (r.alive && r.burn && tn > (r.burnFxT || 0)) { r.burnFxT = tn + 65; burnPuff(s.pos); }
     // health bar + name above the head; grows with distance so it stays readable
     const dx = s.pos[0] - c[0], dy = s.pos[1] - c[1], dz = s.pos[2] - c[2];
     const k = Math.min(4, Math.max(1, Math.hypot(dx, dy, dz) / 10));

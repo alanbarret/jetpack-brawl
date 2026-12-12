@@ -16,13 +16,14 @@ Multiplayer jetpack arena shooter: authoritative Node + WebSocket server, Three.
 - **Grenades**: spawn with 3 Frag grenades; Gas and Proxy grenades are pickups in the arena (+2 each)
 - **Three grenade types (Mini Militia style)**: Frag (bounces and rolls, explodes after 2.6 s), Gas (poison cloud for 6 s) and Proxy mine (sticks where it lands, arms in 0.9 s, triggers when anyone — including the thrower — comes close). Every grenade type hurts its thrower in full. Realistic arc with drag, bounces and rolling, about 22 m max throw. Hold 💣 on phones to see the dotted path and blast radius; tap the chip above it (or press `T`) to switch type
 - **Shotgun** is short range: 16 m max with damage falling off after 5 m
+- **Flamethrower**: pressurized close-range stream of billowing fire (~11.5 m) that passes through grouped enemies and ignites targets for 2.5 s of afterburn (medkits extinguish flames)
 - **Human-like bots**: slower reactions, aim that settles onto you, mostly walking, look-around pauses, slow down to shoot
 - **Controls lock while dead** and come back on respawn
 - **Android / touch controls** (Settings → Touch controls): swipe-to-look (default) or an aim stick that fires at the edge, floating or fixed sticks, aim assist (off/low/high), look/zoom/dead-zone/gyro sensitivity, gyro aiming, auto-fire, auto pick-up, auto reload, vibration, left-handed mode, and a layout editor (drag, resize, opacity, Classic/Thumbs/Claw presets). PUBG-style layout: big FIRE on the right (drag to aim) plus a small left FIRE, scope and reload by the right FIRE, tap the weapon slots (bottom centre) to switch, slide the move stick far up to lock running, PICK UP appears next to weapons. JET is a lever: slide up for more thrust, swipe down to dive; a ring shows fuel. hold 💣 to see the throw arc, double-tap FIRE to zoom. Code lives in `public/controls.js`
 - **Five maps**: Outpost, Frostbite, Deep Mine, Sniper Canyon, Sky Islands — pick one in Solo or Multiplayer (map list and the seeded natural-edge generator live in `public/maps.js`)
 - **Enemy health bars** (plus shield strip) float above every opponent's head
 - **Jetpack (Mini Militia style)**: hold jet to climb. Jump off a high ledge and the jetpack fires automatically to slow your fall. Hold descend (`C` / ▼) to dive fast instead
-- Detailed procedural soldiers and six weapon models, with walk/jet/recoil/melee animation
+- Detailed procedural soldiers and seven weapon models (Pistol, SMG, Rifle, Shotgun, Flamethrower, Sniper, Rocket), with walk/jet/recoil/melee animation
 - Mini-Militia style menu, loading screen, pause menu, settings (sensitivity, volume, shadows)
 - Mobile: auto fullscreen + landscape lock, rotate-to-landscape prompt, touch controls
 

@@ -134,6 +134,35 @@ const BUILD = {
     g.add(bx(0.06, 0.008, 0.08, s.metalL, 0, 0.228, -0.3));
     g.userData = { fore: -0.45, mz: -1.15, my: 0.085 };
   },
+  flamer(g, s, a) {
+    g.add(bx(0.062, 0.082, 0.34, s.metal, 0, 0.016, -0.15));
+    g.add(bx(0.024, 0.016, 0.26, s.metalL, 0, 0.072, -0.15));
+    g.add(bx(0.024, 0.026, 0.024, s.metal, 0, 0.058, -0.04));
+    g.add(bx(0.024, 0.026, 0.024, s.metal, 0, 0.058, -0.26));
+    g.add(bx(0.048, 0.088, 0.22, s.poly, 0, 0.006, 0.13));
+    g.add(bx(0.054, 0.11, 0.028, s.poly, 0, 0.006, 0.25));
+    g.add(bx(0.038, 0.105, 0.05, s.poly, 0, -0.08, 0.02, -0.28));
+    // pressurized under-slung fuel canister + straps + pressure gauge
+    g.add(cz(0.05, 0.26, a, 0, -0.074, -0.21, 14));
+    g.add(M(sphG(0.05, 12, 8), a, 0, -0.074, -0.34));
+    g.add(M(sphG(0.05, 12, 8), a, 0, -0.074, -0.08));
+    g.add(cz(0.053, 0.022, s.metal, 0, -0.074, -0.14, 14));
+    g.add(cz(0.053, 0.022, s.metal, 0, -0.074, -0.28, 14));
+    const gauge = M(cylG(0.022, 0.022, 0.016, 10), s.metalL, -0.038, 0.028, -0.11); gauge.rotation.z = Math.PI / 2; g.add(gauge);
+    const gFace = M(cylG(0.017, 0.017, 0.004, 10), s.lens, -0.047, 0.028, -0.11); gFace.rotation.z = Math.PI / 2; g.add(gFace);
+    g.add(cz(0.012, 0.14, s.metalL, 0.034, -0.028, -0.34, 8));
+    // ribbed barrel heat shroud, foregrip, flared nozzle & glowing pilot flame
+    g.add(cz(0.034, 0.42, s.poly, 0, 0.025, -0.53, 12));
+    for (const z of [-0.38, -0.48, -0.58, -0.68]) g.add(cz(0.038, 0.016, s.metalL, 0, 0.025, z, 12));
+    g.add(bx(0.034, 0.09, 0.042, s.poly, 0, -0.048, -0.45, 0.16));
+    g.add(cz(0.016, 0.14, s.metal, 0, 0.025, -0.79, 10));
+    const noz = M(cylG(0.032, 0.018, 0.08, 12), s.metalL, 0, 0.025, -0.88); noz.rotation.x = -Math.PI / 2; g.add(noz);
+    g.add(cz(0.007, 0.2, s.metalL, 0, -0.018, -0.78, 8));
+    const tip = M(boxG(0.012, 0.026, 0.012), s.metalL, 0, -0.008, -0.88); tip.rotation.x = 0.4; g.add(tip);
+    g.add(M(sphG(0.014, 8, 6), s.flame1, 0, 0.004, -0.91));
+    g.add(M(sphG(0.008, 6, 5), s.flame2, 0, 0.006, -0.91));
+    g.userData = { fore: -0.45, mz: -0.93, my: 0.025 };
+  },
 };
 const weaponCache = new Map();
 export function makeWeaponModel(id) {
@@ -283,7 +312,7 @@ export function setWeapon(m, wid) {
   solveArm(u.armL, SH_L, u.gripL, -1);
 }
 
-export const kickRecoil = (m) => { m.userData.recoil = 1; };
+export const kickRecoil = (m, k = 1) => { m.userData.recoil = Math.max(m.userData.recoil, k); };
 export function flashMuzzle(m) {
   const u = m.userData; u.flashT = 0.055;
   u.flash.visible = true; u.flash.scale.setScalar(0.8 + Math.random() * 0.7); u.flash.rotation.z = Math.random() * 6;

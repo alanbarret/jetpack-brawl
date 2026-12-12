@@ -14,12 +14,13 @@ export const BOT_NAMES = ['Viper', 'Falcon', 'Ghost', 'Razor', 'Nomad', 'Phantom
 const rand = (a, b) => a + Math.random() * (b - a);
 const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const IDEAL = { pistol: 14, smg: 12, ar: 20, shotgun: 6, sniper: 40, rocket: 22 };
+const IDEAL = { pistol: 14, smg: 12, ar: 20, shotgun: 6, flamer: 7, sniper: 40, rocket: 22 };
 const SCORE = {
   pistol: () => 1,
   smg: (d) => (d < 22 ? 4 : 2),
   ar: () => 5,
   shotgun: (d) => (d < 10 ? 6.5 : 0.4),
+  flamer: (d) => (d < 11 ? 6.4 : d < 14 ? 2.2 : 0.2),
   sniper: (d) => (d > 38 ? 6 : d > 22 ? 3 : 0.8),
   rocket: (d) => (d < 9 ? 0 : d < 50 ? 4.6 : 2),
 };
@@ -48,7 +49,7 @@ function bestSlot(p, d) {
 
 function pickGoal(room, p) {
   const hasGun = p.weapons.some((w) => w && w.id !== 'pistol' && w.mag + w.reserve > 0);
-  const ammoLow = p.weapons.every((w) => !w || w.mag + w.reserve < 8);
+  const ammoLow = p.weapons.every((w) => !w || w.mag + w.reserve < (w.id === 'flamer' ? 25 : 8));
   let best = null, bd = Infinity;
   for (const k of room.pickups) {
     if (!k.active) continue;
@@ -166,8 +167,9 @@ export function botThink(room, p, dt, t) {
   if (tgt && (visible || t - ai.lastSeen < 800) && ai.lastKnown) {
     const tp = visible ? tgt.pos : ai.lastKnown;
     let ax = tp[0], ay = tp[1] + (cw?.id === 'sniper' ? 1.55 : 1.15), az = tp[2];
-    if (visible && cw?.id === 'rocket') {
-      const tt = (dist3(eye, [ax, ay, az]) / 35) * (ai.diff === 'easy' ? 0 : ai.diff === 'normal' ? 0.5 : 0.9);
+    if (visible && (cw?.id === 'rocket' || cw?.id === 'flamer')) {
+      const spd = cw.id === 'flamer' ? 24 : 35;
+      const tt = (dist3(eye, [ax, ay, az]) / spd) * (ai.diff === 'easy' ? 0 : ai.diff === 'normal' ? 0.5 : 0.9);
       ax += tgt.vel[0] * tt; az += tgt.vel[2] * tt;
     }
     const dx = ax - eye[0], dy = ay - eye[1], dz = az - eye[2], L = Math.hypot(dx, dy, dz) || 1;
@@ -206,9 +208,9 @@ export function botThink(room, p, dt, t) {
     p.aimPitch = ai.pitch; p.aimYaw = ai.yaw;
   }
 
-  if (t - ai.seenAt >= D.react && aimErr < 0.12 && !(cw.id === 'rocket' && d3 < 7) && !(cw.id === 'shotgun' && d3 > 18)) {
+  if (t - ai.seenAt >= D.react && aimErr < (cw.id === 'flamer' ? 0.22 : 0.12) && !(cw.id === 'rocket' && d3 < 7) && !(cw.id === 'shotgun' && d3 > 18) && !(cw.id === 'flamer' && d3 > 12.5)) {
     if (t >= ai.restUntil && t >= ai.burstUntil) {
-      ai.burstUntil = t + 300 + Math.random() * 700;
+      ai.burstUntil = t + (cw.id === 'flamer' ? 650 + Math.random() * 900 : 300 + Math.random() * 700);
       ai.restUntil = ai.burstUntil + D.rest * (150 + Math.random() * 350);
     }
     if (t < ai.burstUntil) {

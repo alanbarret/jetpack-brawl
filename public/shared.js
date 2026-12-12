@@ -14,14 +14,15 @@ export const CFG = {
 };
 
 export const WEAPONS = {
-  pistol:  { name: 'Pistol',  dmg: 20,  rate: 4,   mag: 12, reserve: 48,  reload: 1.2, spread: 0.012, range: 80,  len: 0.45, color: '#bbbbbb' },
-  smg:     { name: 'SMG',     dmg: 12,  rate: 12,  mag: 30, reserve: 120, reload: 1.6, spread: 0.04,  range: 50,  len: 0.6,  color: '#66ccff' },
-  ar:      { name: 'Rifle',   dmg: 18,  rate: 9,   mag: 30, reserve: 90,  reload: 1.9, spread: 0.02,  range: 100, len: 0.8,  color: '#88dd66' },
-  shotgun: { name: 'Shotgun', dmg: 11,  rate: 1.2, mag: 6,  reserve: 24,  reload: 2.2, spread: 0.09,  range: 16,  len: 0.7,  color: '#ffaa44', pellets: 8, falloff: [5, 16, 0.25] },
-  sniper:  { name: 'Sniper',  dmg: 95,  rate: 0.8, mag: 5,  reserve: 15,  reload: 2.5, spread: 0.008, range: 300, len: 1.2,  color: '#cc66ff', scope: true },
-  rocket:  { name: 'Rocket',  dmg: 110, rate: 0.7, mag: 2,  reserve: 6,   reload: 2.8, spread: 0,     range: 0,   len: 1.0,  color: '#ff5544', projectile: true, speed: 35, radius: 5 },
+  pistol:  { name: 'Pistol',       dmg: 20,  rate: 4,   mag: 12, reserve: 48,  reload: 1.2, spread: 0.012, range: 80,   len: 0.45, color: '#bbbbbb' },
+  smg:     { name: 'SMG',          dmg: 12,  rate: 12,  mag: 30, reserve: 120, reload: 1.6, spread: 0.04,  range: 50,   len: 0.6,  color: '#66ccff' },
+  ar:      { name: 'Rifle',        dmg: 18,  rate: 9,   mag: 30, reserve: 90,  reload: 1.9, spread: 0.02,  range: 100,  len: 0.8,  color: '#88dd66' },
+  shotgun: { name: 'Shotgun',      dmg: 11,  rate: 1.2, mag: 6,  reserve: 24,  reload: 2.2, spread: 0.09,  range: 16,   len: 0.7,  color: '#ffaa44', pellets: 8, falloff: [5, 16, 0.25] },
+  flamer:  { name: 'Flamethrower', dmg: 11,  rate: 15,  mag: 75, reserve: 150, reload: 2.3, spread: 0.065, range: 11.5, len: 0.88, color: '#ff6a1a', flame: true, speed: 30, life: 0.52, burnDmg: 4, burnMs: 2500 },
+  sniper:  { name: 'Sniper',       dmg: 95,  rate: 0.8, mag: 5,  reserve: 15,  reload: 2.5, spread: 0.008, range: 300,  len: 1.2,  color: '#cc66ff', scope: true },
+  rocket:  { name: 'Rocket',       dmg: 110, rate: 0.7, mag: 2,  reserve: 6,   reload: 2.8, spread: 0,     range: 0,    len: 1.0,  color: '#ff5544', projectile: true, speed: 35, radius: 5 },
 };
-export const WEAPON_POOL = ['smg', 'ar', 'shotgun', 'sniper', 'rocket'];
+export const WEAPON_POOL = ['smg', 'ar', 'shotgun', 'flamer', 'sniper', 'rocket'];
 
 // ---------- Maps live in maps.js. MAP is the default map; every physics/raycast helper takes an optional `map`.
 import { MAPS, MAP_IDS } from './maps.js';
@@ -36,6 +37,14 @@ export function aimDir(yaw, pitch) {
 }
 export function inBox(p, b) {
   return p[0] >= b.min[0] && p[0] <= b.max[0] && p[1] >= b.min[1] && p[1] <= b.max[1] && p[2] >= b.min[2] && p[2] <= b.max[2];
+}
+export function sphereBox(p, r, b) {
+  let d2 = 0;
+  for (let i = 0; i < 3; i++) {
+    const v = p[i] < b.min[i] ? b.min[i] - p[i] : p[i] > b.max[i] ? p[i] - b.max[i] : 0;
+    d2 += v * v;
+  }
+  return d2 <= r * r;
 }
 export function rayBox(o, d, mn, mx) {
   let tmin = 0, tmax = Infinity;
